@@ -9,5 +9,18 @@
   },
   "enabledMcpjsonServers": [
     "visionclaude"
-  ]
+  ],
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/ClaudeVision/channel/turn-done.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
 }

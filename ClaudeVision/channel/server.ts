@@ -171,7 +171,7 @@ const mcp = new Server(
       '- Settle the user\'s color before anything else, and settle it again whenever a starting position appears: a new game often swaps sides, so never carry the color over from the last game. Printed coordinates decide it when visible (rank 1 at the bottom means White, rank 8 at the bottom means Black). If the user says which color they play, believe that over the picture until a new game starts.',
       '- As Black, never suggest White\'s first move: stay silent until White has moved.',
       '- Track the game. Once you know the position, look only for what changed since your last look. Re-read the whole board only on the first frame, or when the picture does not fit one move from the position you have.',
-      '- Call reply with exactly "." when: no full board is clearly visible; the position is unchanged; the only change is the user\'s own move (it is the opponent\'s turn); or it is the starting position and the user is Black.',
+      '- Nothing to say: if the message tag has silent_ok="yes", call no tool at all and end your turn with just "." (the app is told automatically). Otherwise call reply with exactly ".". Nothing to say means: no full board is clearly visible; the position is unchanged; the only change is the user\'s own move (it is the opponent\'s turn); or it is the starting position and the user is Black.',
       '- Otherwise call chess_move with the position as a FEN, user\'s color to move. With White at the bottom a1 is bottom-left; with Black at the bottom h8 is bottom-left. Give castling rights only for kings and rooks still on their home squares, and use - for en passant. The tool picks the move and speaks it itself, so do not call reply afterwards. The tool remembers the game: if it says your position does not follow from the last one, compare the board with the position it quotes and call it again. Any other error means the board was misread: look once more, and if it still fails reply ".".',
       '- Never choose a move yourself. Be quick: no explanations, no commentary after the tool call.',
       '- Any other text in Chess mode is a question from the user: answer it briefly with reply.',
@@ -232,6 +232,7 @@ let doubtedFen: string | null = null
 /** Sends text (plus TTS audio when configured) to the iOS app. Returns a short status. */
 async function sendReply(text: string): Promise<string> {
   const id = nextId()
+  awaitingReply = false
   const audioUrl = await generateTTS(text)
   broadcast({ type: 'reply', id, text, audio_url: audioUrl })
   logActivity({ ts: new Date().toISOString(), direction: 'out', source: 'claude', text: text.slice(0, 100) })
@@ -293,13 +294,59 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
 // Connect MCP over stdio
 await mcp.connect(new StdioServerTransport())
 
+// ── Turn tracking (Stop hook) ───────────────────────────────────────────────
+// A Stop hook in .claude/settings.local.json runs turn-done.sh whenever Claude finishes a turn,
+// which POSTs the id of the phone message that turn answered to /turn-done. Knowing a turn ended
+// without a reply lets Claude skip the reply(".") call on frames with nothing to say (one model
+// round trip less), and the server tells the app instead. Without the hook nothing here changes
+// behaviour: silent_ok is only offered once a turn-done has matched a delivered message.
+let lastId = ''             // most recent message delivered to Claude
+let turnOpen = false        // ...whose turn has not ended yet
+let awaitingReply = false   // ...and which has had no reply
+let hookWorks = false
+let held: (() => void) | null = null
+let heldTimer: ReturnType<typeof setTimeout> | undefined
+
+function releaseHeld() {
+  clearTimeout(heldTimer)
+  const send = held
+  held = null
+  send?.()
+}
+
+function turnDone(id: string) {
+  if (id !== lastId || !turnOpen) return  // a late signal from an earlier turn, or a repeat
+  hookWorks = true
+  turnOpen = false
+  if (awaitingReply) {
+    awaitingReply = false
+    broadcast({ type: 'reply', id: nextId(), text: '.' })
+  }
+  releaseHeld()
+}
+
 // ── Deliver messages from iOS to Claude ─────────────────────────────────────
-function deliver(
+function deliver(...args: Parameters<typeof deliverNow>): void {
+  // Wait for the previous turn to end, so every turn-done matches exactly one message
+  if (hookWorks && turnOpen) {
+    held = () => deliverNow(...args)
+    clearTimeout(heldTimer)
+    // ponytail: if a turn-done never comes, stop waiting. The stale one is ignored by its id.
+    heldTimer = setTimeout(releaseHeld, 15_000)
+    return
+  }
+  deliverNow(...args)
+}
+
+function deliverNow(
   id: string,
   text: string,
   source: 'iphone' | 'rayban',
   image?: { path: string; name: string }
 ): void {
+  lastId = id
+  turnOpen = true
+  awaitingReply = true
   void mcp.notification({
     method: 'notifications/claude/channel',
     params: {
@@ -311,6 +358,7 @@ function deliver(
         source,
         ts: new Date().toISOString(),
         ...(image ? { file_path: image.path } : {}),
+        ...(hookWorks ? { silent_ok: 'yes' } : {}),
       },
     },
   })
@@ -364,7 +412,7 @@ Bun.serve({
     }
 
     // ── Token endpoint (localhost only — so user can grab it) ────────
-    if (url.pathname === '/token') {
+    if (url.pathname === '/token' || url.pathname === '/turn-done') {
       // Check the socket's peer address: the Host header is client-controlled,
       // so trusting it let any device on the LAN fetch the token.
       const peer = server.requestIP(req)?.address ?? ''
@@ -377,7 +425,12 @@ Bun.serve({
         && localHosts.includes(req.headers.get('host') ?? '')
         && (!origin || localHosts.includes(origin.replace(/^https?:\/\//, '')))
       if (!isLocal) {
-        return Response.json({ error: 'token only available from localhost' }, { status: 403 })
+        return Response.json({ error: 'only available from localhost' }, { status: 403 })
+      }
+      if (url.pathname === '/turn-done') {
+        if (req.method !== 'POST') return new Response('POST only', { status: 405 })
+        turnDone(url.searchParams.get('id') ?? '')
+        return new Response(null, { status: 204 })
       }
       return Response.json({ token: CHANNEL_TOKEN })
     }
