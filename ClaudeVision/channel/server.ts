@@ -25,7 +25,7 @@ import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, existsS
 import { homedir, networkInterfaces } from 'os'
 import { join, extname, basename } from 'path'
 import type { ServerWebSocket } from 'bun'
-import { bestMove, spokenMove } from './chess.ts'
+import { bestMove, follows, spokenMove } from './chess.ts'
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const PORT = Number(process.env.VISIONCLAUDE_PORT ?? 18790)
@@ -168,9 +168,11 @@ const mcp = new Server(
       '',
       'CHESS MODE (messages starting with [Mode: Chess]) replaces the vision instructions:',
       '- Text "auto" is an automatic frame, and most need no spoken answer. The user plays the color whose pieces are nearest the camera (the bottom of the image).',
+      '- Settle the user\'s color before anything else, and settle it again whenever a starting position appears: a new game often swaps sides, so never carry the color over from the last game. Printed coordinates decide it when visible (rank 1 at the bottom means White, rank 8 at the bottom means Black). If the user says which color they play, believe that over the picture until a new game starts.',
+      '- As Black, never suggest White\'s first move: stay silent until White has moved.',
       '- Track the game. Once you know the position, look only for what changed since your last look. Re-read the whole board only on the first frame, or when the picture does not fit one move from the position you have.',
       '- Call reply with exactly "." when: no full board is clearly visible; the position is unchanged; the only change is the user\'s own move (it is the opponent\'s turn); or it is the starting position and the user is Black.',
-      '- Otherwise call chess_move with the position as a FEN, user\'s color to move. With White at the bottom a1 is bottom-left; with Black at the bottom h8 is bottom-left. Give castling rights only for kings and rooks still on their home squares, and use - for en passant. The tool picks the move and speaks it itself, so do not call reply afterwards. If it returns an error you probably misread the board: look once more, and if it still fails reply ".".',
+      '- Otherwise call chess_move with the position as a FEN, user\'s color to move. With White at the bottom a1 is bottom-left; with Black at the bottom h8 is bottom-left. Give castling rights only for kings and rooks still on their home squares, and use - for en passant. The tool picks the move and speaks it itself, so do not call reply afterwards. The tool remembers the game: if it says your position does not follow from the last one, compare the board with the position it quotes and call it again. Any other error means the board was misread: look once more, and if it still fails reply ".".',
       '- Never choose a move yourself. Be quick: no explanations, no commentary after the tool call.',
       '- Any other text in Chess mode is a question from the user: answer it briefly with reply.',
       '',
@@ -223,6 +225,10 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
   ],
 }))
 
+// Chess game memory: the last position chess_move accepted, and one it refused (sending that again overrides)
+let lastFen: string | null = null
+let doubtedFen: string | null = null
+
 /** Sends text (plus TTS audio when configured) to the iOS app. Returns a short status. */
 async function sendReply(text: string): Promise<string> {
   const id = nextId()
@@ -260,7 +266,15 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
       case 'chess_move': {
         // One tool call instead of best-move then reply: saves a model round trip per move
         const fen = args.fen as string
-        const said = spokenMove(fen, await bestMove(fen))
+        const move = await bestMove(fen)  // also rejects anything that is not a FEN
+        // A misread board would get a confident move for the wrong position, so check it against the game so far
+        if (lastFen && fen !== doubtedFen && !follows(lastFen, fen)) {
+          doubtedFen = fen
+          throw new Error(`that position does not follow from the last one (${lastFen}) by one move from each side. Compare the board with that position and send a corrected FEN. If you are sure yours is right (moves were missed), send the same FEN again.`)
+        }
+        lastFen = fen
+        doubtedFen = null
+        const said = spokenMove(fen, move)
         await sendReply(said)
         return { content: [{ type: 'text', text: `said: ${said}` }] }
       }

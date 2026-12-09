@@ -102,7 +102,7 @@ class SessionViewModel: ObservableObject {
 
                 // Chess auto mode answers "." when there is nothing new to say
                 if text.trimmingCharacters(in: .whitespacesAndNewlines) == "." {
-                    if self.state == .thinking { self.startListening() }
+                    if self.state == .thinking { self.resumeListening() }
                     return
                 }
 
@@ -116,7 +116,7 @@ class SessionViewModel: ObservableObject {
                     self.speechManager.playRemoteAudio(url: url) { [weak self] in
                         Task { @MainActor in
                             guard let self, self.isConnected, self.state == .speaking else { return }
-                            self.startListening()
+                            self.resumeListening()
                         }
                     }
                 } else {
@@ -245,7 +245,7 @@ class SessionViewModel: ObservableObject {
                     AudioSessionManager.shared.routeToBluetoothMicIfAvailable()
                 }
             }
-            if isConnected && !speechManager.isListening {
+            if isConnected && !speechManager.isListening && !chessMode {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
                     self?.startListening()
                 }
@@ -279,7 +279,7 @@ class SessionViewModel: ObservableObject {
         print("[Session] Speaking interrupted by user — resuming listening")
         // Brief delay for audio session to settle after stopping playback
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            self?.startListening()
+            self?.resumeListening()
         }
     }
 
@@ -289,6 +289,18 @@ class SessionViewModel: ObservableObject {
         if speechManager.isListening {
             speechManager.stopListening()
             state = .idle
+        } else {
+            startListening()
+        }
+    }
+
+    private var chessMode: Bool { modeManager.activeMode.id == VisionMode.chess.id }
+
+    /// Reopens the mic after a reply. Chess mode is push-to-talk instead: an open mic there
+    /// picks up other voices in the room and sends them as questions.
+    private func resumeListening() {
+        if chessMode {
+            if state != .disconnected { state = .idle }
         } else {
             startListening()
         }
@@ -319,6 +331,23 @@ class SessionViewModel: ObservableObject {
         }
 
         speechManager.setPauseThreshold(config.speechPauseThreshold)
+
+        // Entering Chess mode closes the mic; leaving it reopens the mic like the other modes expect
+        modeManager.$activeMode
+            .map { $0.id == VisionMode.chess.id }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] chess in
+                guard let self, self.isConnected else { return }
+                if chess {
+                    self.speechManager.stopListening()
+                    if self.state == .listening { self.state = .idle }
+                } else if self.state == .idle {
+                    self.startListening()
+                }
+            }
+            .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
             .sink { [weak self] _ in
@@ -372,6 +401,7 @@ class SessionViewModel: ObservableObject {
             transcript.append(TranscriptMessage(role: .user, text: text))
             currentTranscription = ""
             state = .thinking
+            if chessMode { speechManager.stopListening() }  // push-to-talk: one question per tap
         }
         errorMessage = nil
 
@@ -436,7 +466,7 @@ class SessionViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self, self.isConnected, self.state == .speaking else { return }
-                self.startListening()
+                self.resumeListening()
             }
             .store(in: &cancellables)
     }

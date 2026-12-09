@@ -160,6 +160,8 @@ For glasses, also follow steps 1 to 3 and 5 to 6 of "Meta Ray-Ban Glasses" below
 
 ### Good to know
 
+- **Mic:** in Chess mode the mic is off until you tap the mic button, and it closes again after one question. An open mic picks up other voices (a chess site's announcer, for example) and sends them as questions.
+- **Game memory:** the server remembers the last position and refuses one that cannot follow from it, so a misread board gets a second look instead of a confident wrong move. It resets when you restart the session.
 - **Speed:** expect roughly 6 seconds from the board changing to hearing a move (measured with `--effort low`; without it, about 10). The app only notices a change when its next frame is read, which can add a few seconds.
 - **Usage:** every frame is one Claude turn with an image, so switch to another mode when you are not playing.
 - **Accuracy:** if Claude misplaces a piece, the move will be wrong. Good light and the whole board in view help.
