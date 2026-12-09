@@ -61,3 +61,6 @@ npm-debug.log*
 # Temporary
 tmp/
 *.tmp
+
+# Personal signing details (see ClaudeVision/ios/Local.xcconfig.example)
+Local.xcconfig

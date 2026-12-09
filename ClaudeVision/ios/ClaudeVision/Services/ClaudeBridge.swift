@@ -51,8 +51,8 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
         self.urlSession = session
         var request = URLRequest(url: wsURL)
-        if !config.channelToken.isEmpty {
-            request.setValue("Bearer \(config.channelToken)", forHTTPHeaderField: "Authorization")
+        if !config.token.isEmpty {
+            request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
         }
         let task = session.webSocketTask(with: request)
         self.webSocket = task
@@ -119,7 +119,7 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 let audioUrl = json["audio_url"] as? String
                 let fullAudioUrl: String?
                 if let audioPath = audioUrl {
-                    fullAudioUrl = "http://\(self.config.gatewayHost):\(self.config.gatewayPort)\(audioPath)"
+                    fullAudioUrl = "http://\(self.config.host):\(self.config.gatewayPort)\(audioPath)"
                 } else {
                     fullAudioUrl = nil
                 }
@@ -170,11 +170,11 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Upload image via HTTP multipart (for large images, avoids base64 bloat over WS)
     func uploadImage(text: String, image: Data, source: String = "iphone") async throws {
-        let url = URL(string: "http://\(config.gatewayHost):\(config.gatewayPort)/upload")!
+        let url = config.baseURL.appendingPathComponent("upload")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        if !config.channelToken.isEmpty {
-            request.setValue("Bearer \(config.channelToken)", forHTTPHeaderField: "Authorization")
+        if !config.token.isEmpty {
+            request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
         }
 
         let boundary = "VisionClaude-\(UUID().uuidString)"

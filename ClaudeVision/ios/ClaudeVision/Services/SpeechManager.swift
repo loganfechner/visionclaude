@@ -132,7 +132,7 @@ class SpeechManager: NSObject, ObservableObject {
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private let audioEngine = AVAudioEngine()
+    private var audioEngine = AVAudioEngine()
 
     // TTS — ElevenLabs (direct REST, no package)
     private var elevenLabsClient: ElevenLabsTTSClient?
@@ -197,8 +197,10 @@ class SpeechManager: NSObject, ObservableObject {
         // Reconfigure audio session for recording
         try? AudioSessionManager.shared.configureForVoiceChat()
 
-        // Reset audio engine to pick up current route (iPhone mic vs Bluetooth)
-        audioEngine.reset()
+        // A reused engine keeps the input format of the route it first saw. When the glasses
+        // connect (iPhone mic 48kHz -> Bluetooth HFP), installTap then throws an uncatchable
+        // "format mismatch" NSException. A fresh engine reads the current route's format.
+        audioEngine = AVAudioEngine()
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true

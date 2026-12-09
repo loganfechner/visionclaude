@@ -10,18 +10,31 @@ struct ClaudeConfig: Codable {
     var elevenLabsVoiceId: String = "21m00Tcm4TlvDq8ikWAM" // Rachel (default)
     var channelToken: String = ""
 
+    /// gatewayHost is typed or pasted by hand, so it can carry whitespace, a scheme, or a port
+    /// (a pasted "192.168.1.5 " used to crash the app on every launch). Reduce it to the bare host.
+    var host: String {
+        var h = gatewayHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let scheme = h.range(of: "://") { h = String(h[scheme.upperBound...]) }
+        // ponytail: hostnames and IPv4 only; allow ":" and brackets here if IPv6 literals are ever needed
+        h = String(h.prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") })
+        return h.isEmpty ? "localhost" : h
+    }
+
+    /// Pasted tokens pick up the same stray whitespace, which would fail auth with a 401.
+    var token: String { channelToken.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     var baseURL: URL {
-        URL(string: "http://\(gatewayHost):\(gatewayPort)")!
+        URL(string: "http://\(host):\(gatewayPort)")!
     }
 
     var wsURL: URL {
         var comps = URLComponents()
         comps.scheme = "ws"
-        comps.host = gatewayHost
+        comps.host = host
         comps.port = gatewayPort
         comps.path = "/ws"
-        if !channelToken.isEmpty {
-            comps.queryItems = [URLQueryItem(name: "token", value: channelToken)]
+        if !token.isEmpty {
+            comps.queryItems = [URLQueryItem(name: "token", value: token)]
         }
         return comps.url!
     }

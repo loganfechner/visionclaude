@@ -1,0 +1,7 @@
+// Your own signing details. Copy this file to Local.xcconfig (which git ignores) and edit it.
+//
+// PRODUCT_BUNDLE_IDENTIFIER must be unique to you, for example com.yourname.claudevision.
+// DEVELOPMENT_TEAM is your Apple team ID. Leave it empty to pick your team in Xcode instead
+// (target ClaudeVision > Signing & Capabilities). A free Apple ID works.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.claudevision
+DEVELOPMENT_TEAM =

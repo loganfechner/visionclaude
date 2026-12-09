@@ -163,6 +163,7 @@ const mcp = new Server(
       '- Note spatial relationships: "to the left of", "behind the", "on top of".',
       '- Be conversational — the user is wearing glasses or holding a phone, speak naturally.',
       '',
+      'If a message starts with [Mode: ...], that mode\'s instructions override the vision instructions above.',
       'Reply ONLY through the reply tool — your transcript output never reaches the iOS app.',
       'Keep replies concise (1-3 sentences) for voice responses unless asked for detail.',
       `The iOS app connects via WebSocket at ws://localhost:${PORT}/ws.`,
@@ -320,8 +321,17 @@ Bun.serve({
 
     // ── Token endpoint (localhost only — so user can grab it) ────────
     if (url.pathname === '/token') {
-      const reqHost = req.headers.get('host') ?? ''
-      const isLocal = reqHost.startsWith('localhost') || reqHost.startsWith('127.0.0.1')
+      // Check the socket's peer address: the Host header is client-controlled,
+      // so trusting it let any device on the LAN fetch the token.
+      const peer = server.requestIP(req)?.address ?? ''
+      // A web page open in a browser on this Mac also arrives from 127.0.0.1. Requiring a
+      // localhost Host header stops DNS rebinding, and a localhost Origin (when one is sent)
+      // stops other sites from fetching the token.
+      const localHosts = [`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]
+      const origin = req.headers.get('origin')
+      const isLocal = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)
+        && localHosts.includes(req.headers.get('host') ?? '')
+        && (!origin || localHosts.includes(origin.replace(/^https?:\/\//, '')))
       if (!isLocal) {
         return Response.json({ error: 'token only available from localhost' }, { status: 403 })
       }

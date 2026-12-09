@@ -1,0 +1,4 @@
+// Signing defaults. Put your own values in Local.xcconfig, which git ignores
+// (copy Local.xcconfig.example). They override the default below.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.claudevision
+#include? "Local.xcconfig"
