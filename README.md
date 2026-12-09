@@ -151,7 +151,7 @@ open ClaudeVision.xcodeproj
 1. In Xcode, select the ClaudeVision target, open **Signing & Capabilities**, choose your team, and run the app on your iPhone. The first time, the phone asks you to turn on Developer Mode and to trust your developer certificate (Settings > General > VPN & Device Management).
 2. In a terminal **at the root of this repo** (the server will not start from anywhere else), run:
    ```bash
-   claude --dangerously-load-development-channels "server:visionclaude"
+   claude --effort low --dangerously-load-development-channels "server:visionclaude"
    ```
 3. Open http://localhost:18790 on the Mac. It shows the Mac's IP address and the channel token. Enter both in the app's settings and connect.
 4. Pick **Chess** in the mode bar and look at a board.
@@ -160,7 +160,7 @@ For glasses, also follow steps 1 to 3 and 5 to 6 of "Meta Ray-Ban Glasses" below
 
 ### Good to know
 
-- **Speed:** expect roughly 10 seconds from looking at the board to hearing a move. A smaller model answers faster (add `--model sonnet` to the command above) but may misread the board more often.
+- **Speed:** expect roughly 6 seconds from the board changing to hearing a move (measured with `--effort low`; without it, about 10). The app only notices a change when its next frame is read, which can add a few seconds.
 - **Usage:** every frame is one Claude turn with an image, so switch to another mode when you are not playing.
 - **Accuracy:** if Claude misplaces a piece, the move will be wrong. Good light and the whole board in view help.
 - **Free Apple IDs:** apps installed with a free Apple ID stop opening after 7 days. Run the app from Xcode again to renew it.
