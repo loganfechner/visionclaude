@@ -25,7 +25,7 @@ import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, existsS
 import { homedir, networkInterfaces } from 'os'
 import { join, extname, basename } from 'path'
 import type { ServerWebSocket } from 'bun'
-import { bestMove } from './chess.ts'
+import { bestMove, spokenMove } from './chess.ts'
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const PORT = Number(process.env.VISIONCLAUDE_PORT ?? 18790)
@@ -165,6 +165,15 @@ const mcp = new Server(
       '- Be conversational — the user is wearing glasses or holding a phone, speak naturally.',
       '',
       'If a message starts with [Mode: ...], that mode\'s instructions override the vision instructions above.',
+      '',
+      'CHESS MODE (messages starting with [Mode: Chess]) replaces the vision instructions:',
+      '- Text "auto" is an automatic frame, and most need no spoken answer. The user plays the color whose pieces are nearest the camera (the bottom of the image).',
+      '- Track the game. Once you know the position, look only for what changed since your last look. Re-read the whole board only on the first frame, or when the picture does not fit one move from the position you have.',
+      '- Call reply with exactly "." when: no full board is clearly visible; the position is unchanged; the only change is the user\'s own move (it is the opponent\'s turn); or it is the starting position and the user is Black.',
+      '- Otherwise call chess_move with the position as a FEN, user\'s color to move. With White at the bottom a1 is bottom-left; with Black at the bottom h8 is bottom-left. Give castling rights only for kings and rooks still on their home squares, and use - for en passant. The tool picks the move and speaks it itself, so do not call reply afterwards. If it returns an error you probably misread the board: look once more, and if it still fails reply ".".',
+      '- Never choose a move yourself. Be quick: no explanations, no commentary after the tool call.',
+      '- Any other text in Chess mode is a question from the user: answer it briefly with reply.',
+      '',
       'Reply ONLY through the reply tool — your transcript output never reaches the iOS app.',
       'Keep replies concise (1-3 sentences) for voice responses unless asked for detail.',
       `The iOS app connects via WebSocket at ws://localhost:${PORT}/ws.`,
@@ -201,8 +210,8 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
       },
     },
     {
-      name: 'best_move',
-      description: 'Ask the Stockfish chess engine for the best move in a position. Returns the move in UCI form (for example g1f3), or an error if the position is not legal.',
+      name: 'chess_move',
+      description: 'Chess mode: asks the Stockfish engine for the best move in a position and speaks it to the user on the iOS app. Do not call reply afterwards. Returns what was said, or an error if the position is not legal.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -214,16 +223,22 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
   ],
 }))
 
+/** Sends text (plus TTS audio when configured) to the iOS app. Returns a short status. */
+async function sendReply(text: string): Promise<string> {
+  const id = nextId()
+  const audioUrl = await generateTTS(text)
+  broadcast({ type: 'reply', id, text, audio_url: audioUrl })
+  logActivity({ ts: new Date().toISOString(), direction: 'out', source: 'claude', text: text.slice(0, 100) })
+  log(`→ reply: ${text.slice(0, 80)}${text.length > 80 ? '...' : ''}`)
+  return `sent ${id}${audioUrl ? ' (with audio)' : ''}`
+}
+
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
   const args = (req.params.arguments ?? {}) as Record<string, unknown>
   try {
     switch (req.params.name) {
       case 'reply': {
         const text = args.text as string
-        const id = nextId()
-
-        // Generate TTS audio in parallel
-        const audioPromise = generateTTS(text)
 
         // Handle file attachments
         const files = (args.files as string[] | undefined) ?? []
@@ -234,12 +249,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           copyFileSync(files[0], join(OUTBOX_DIR, out))
         }
 
-        const audioUrl = await audioPromise
-        broadcast({ type: 'reply', id, text, audio_url: audioUrl })
-        logActivity({ ts: new Date().toISOString(), direction: 'out', source: 'claude', text: text.slice(0, 100) })
-        log(`→ reply: ${text.slice(0, 80)}${text.length > 80 ? '...' : ''}`)
-
-        return { content: [{ type: 'text', text: `sent ${id}${audioUrl ? ' (with audio)' : ''}` }] }
+        return { content: [{ type: 'text', text: await sendReply(text) }] }
       }
 
       case 'edit_message': {
@@ -247,8 +257,12 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         return { content: [{ type: 'text', text: 'ok' }] }
       }
 
-      case 'best_move': {
-        return { content: [{ type: 'text', text: await bestMove(args.fen as string) }] }
+      case 'chess_move': {
+        // One tool call instead of best-move then reply: saves a model round trip per move
+        const fen = args.fen as string
+        const said = spokenMove(fen, await bestMove(fen))
+        await sendReply(said)
+        return { content: [{ type: 'text', text: `said: ${said}` }] }
       }
 
       default:

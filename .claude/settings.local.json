@@ -4,7 +4,7 @@
       "mcp__visionclaude__reply",
       "mcp__visionclaude__edit_message",
       "Read(~/.claude/channels/visionclaude/**)",
-      "mcp__visionclaude__best_move"
+      "mcp__visionclaude__chess_move"
     ]
   },
   "enabledMcpjsonServers": [
