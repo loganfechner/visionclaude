@@ -59,6 +59,7 @@ class SessionViewModel: ObservableObject {
         setupBindings()
         setupBridgeCallbacks()
         setupCodeDetection()
+        startAutoLoop()
         rayBanManager.startMonitoringRegistration()
         speechManager.configureElevenLabs(
             apiKey: config.elevenLabsAPIKey,
@@ -97,8 +98,17 @@ class SessionViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
 
-                self.transcript.append(TranscriptMessage(role: .assistant, text: text))
                 self.isProcessing = false
+
+                // Chess auto mode answers "." when there is nothing new to say
+                if text.trimmingCharacters(in: .whitespacesAndNewlines) == "." {
+                    if self.state == .thinking { self.startListening() }
+                    return
+                }
+
+                self.transcript.append(TranscriptMessage(role: .assistant, text: text))
+                // An auto reply can arrive while the mic is open; don't let it transcribe our own voice
+                self.speechManager.stopListening()
 
                 if let audioUrl, let url = URL(string: audioUrl) {
                     // Play TTS audio from channel server
@@ -326,13 +336,43 @@ class SessionViewModel: ObservableObject {
         await handleUserSpeech(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    private func handleUserSpeech(_ text: String) async {
+    // MARK: - Auto Mode (chess)
+
+    // ponytail: fixed timer, tune here. Every tick costs one Claude turn with an image.
+    // Glasses move with the head, so frame-diff gating is not cheap; add on-device
+    // board-change detection if that cost starts to matter.
+    private static let autoInterval: Duration = .seconds(3)
+    private static let replyTimeout: TimeInterval = 60
+    private var lastSendAt = Date.distantPast
+
+    private func startAutoLoop() {
+        Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: Self.autoInterval)
+                guard let self else { return }
+                // A lost reply would otherwise leave isProcessing stuck and stop the loop for good
+                if isProcessing, Date().timeIntervalSince(lastSendAt) > Self.replyTimeout {
+                    isProcessing = false
+                }
+                guard modeManager.activeMode.id == VisionMode.chess.id,
+                      isConnected, bridge.mode == .channel,
+                      state != .speaking, state != .thinking,
+                      currentTranscription.isEmpty else { continue }
+                await handleUserSpeech("auto", auto: true)
+            }
+        }
+    }
+
+    private func handleUserSpeech(_ text: String, auto: Bool = false) async {
         guard !isProcessing else { return }
         isProcessing = true
+        lastSendAt = Date()
 
-        transcript.append(TranscriptMessage(role: .user, text: text))
-        currentTranscription = ""
-        state = .thinking
+        if !auto {
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            currentTranscription = ""
+            state = .thinking
+        }
         errorMessage = nil
 
         // Prepend mode system prompt as context

@@ -25,6 +25,7 @@ import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, existsS
 import { homedir, networkInterfaces } from 'os'
 import { join, extname, basename } from 'path'
 import type { ServerWebSocket } from 'bun'
+import { bestMove } from './chess.ts'
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const PORT = Number(process.env.VISIONCLAUDE_PORT ?? 18790)
@@ -199,6 +200,17 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: ['message_id', 'text'],
       },
     },
+    {
+      name: 'best_move',
+      description: 'Ask the Stockfish chess engine for the best move in a position. Returns the move in UCI form (for example g1f3), or an error if the position is not legal.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          fen: { type: 'string', description: 'The position as a FEN string, with the side to move' },
+        },
+        required: ['fen'],
+      },
+    },
   ],
 }))
 
@@ -233,6 +245,10 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
       case 'edit_message': {
         broadcast({ type: 'reply', id: args.message_id as string, text: args.text as string })
         return { content: [{ type: 'text', text: 'ok' }] }
+      }
+
+      case 'best_move': {
+        return { content: [{ type: 'text', text: await bestMove(args.fen as string) }] }
       }
 
       default:

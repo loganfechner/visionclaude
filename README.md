@@ -115,6 +115,58 @@ Point your camera at something and say *"What am I looking at?"* — Claude desc
 
 ---
 
+## Chess Mode (hands-free)
+
+Look at a chess board and hear the best move, with no voice prompt. This mode was added in this fork.
+
+- While **Chess** is the selected mode, the app sends a camera frame every 3 seconds by itself.
+- Claude reads the board, and the [Stockfish](https://stockfishchess.org) engine picks the move. Claude never chooses the move itself.
+- It stays silent when no board is in view, when nothing changed, or when it is your opponent's turn.
+- It assumes you play the pieces nearest the camera.
+- It works with the iPhone camera or Meta Ray-Ban glasses.
+
+It is meant for practice and for casual games where everyone knows it is in use.
+
+### Setup
+
+You need a Mac with Xcode, an iPhone on the same Wi-Fi, a Claude Code subscription, and an Apple ID (a free one works). Install the tools from "What You Need" above, plus two more:
+
+```bash
+brew install stockfish xcodegen
+```
+
+Then:
+
+```bash
+git clone https://github.com/loganfechner/visionclaude.git
+cd visionclaude
+(cd ClaudeVision/channel && bun install)
+
+cd ClaudeVision/ios
+cp Local.xcconfig.example Local.xcconfig   # then edit it: give the app a bundle ID of your own
+xcodegen generate
+open ClaudeVision.xcodeproj
+```
+
+1. In Xcode, select the ClaudeVision target, open **Signing & Capabilities**, choose your team, and run the app on your iPhone. The first time, the phone asks you to turn on Developer Mode and to trust your developer certificate (Settings > General > VPN & Device Management).
+2. In a terminal **at the root of this repo** (the server will not start from anywhere else), run:
+   ```bash
+   claude --dangerously-load-development-channels "server:visionclaude"
+   ```
+3. Open http://localhost:18790 on the Mac. It shows the Mac's IP address and the channel token. Enter both in the app's settings and connect.
+4. Pick **Chess** in the mode bar and look at a board.
+
+For glasses, also follow steps 1 to 3 and 5 to 6 of "Meta Ray-Ban Glasses" below. Step 4 (registering an app with Meta) is not needed here: this fork uses Developer Mode credentials and streams over Bluetooth, so it builds with a free Apple ID.
+
+### Good to know
+
+- **Speed:** expect roughly 10 seconds from looking at the board to hearing a move. A smaller model answers faster (add `--model sonnet` to the command above) but may misread the board more often.
+- **Usage:** every frame is one Claude turn with an image, so switch to another mode when you are not playing.
+- **Accuracy:** if Claude misplaces a piece, the move will be wrong. Good light and the whole board in view help.
+- **Free Apple IDs:** apps installed with a free Apple ID stop opening after 7 days. Run the app from Xcode again to renew it.
+
+---
+
 ## Features
 
 ### Vision

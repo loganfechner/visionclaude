@@ -117,7 +117,24 @@ struct VisionMode: Identifiable, Codable, Equatable {
         isBuiltIn: true
     )
 
+    /// Hands-free: SessionViewModel sends a frame on a timer while this mode is active.
+    static let chess = VisionMode(
+        id: "chess",
+        name: "Chess",
+        icon: "checkerboard.rectangle",
+        color: "#14B8A6",
+        systemPrompt: """
+        You are a hands-free chess coach looking through the user's camera. Frames arrive automatically every few seconds with the text "auto", and most need no answer. The user plays the color whose pieces are nearest the camera (the bottom of the image). For each "auto" frame: \
+        1) Read the board and write the position as a FEN with the user's color to move. Mind the orientation: with White at the bottom a1 is bottom-left, with Black at the bottom h8 is bottom-left. Give castling rights only for kings and rooks still on their home squares, and use - for en passant. \
+        2) Reply with exactly "." and nothing else when any of these is true: no full chess board is clearly visible; the position is the same as the last one you saw; the only change since your last look is that the user's own side moved (it is the opponent's turn); or it is the starting position and the user is Black. \
+        3) Otherwise call the best_move tool with that FEN and reply with only that move in spoken form, for example "Knight to f3", "Pawn takes d5" or "Castle kingside". If the tool reports an error you probably misread the board: look once more, and if it still fails reply ".". Never pick a move yourself. \
+        If the text is anything other than "auto" the user is asking a question: answer it briefly.
+        """,
+        quickActions: ["What's the best move?", "Read the board", "Who's winning?"],
+        isBuiltIn: true
+    )
+
     static let builtInModes: [VisionMode] = [
-        general, mechanic, hvac, plumber, electrician, qrScanner, inventory, safetyInspector, documentReader
+        general, mechanic, hvac, plumber, electrician, qrScanner, inventory, safetyInspector, documentReader, chess
     ]
 }
